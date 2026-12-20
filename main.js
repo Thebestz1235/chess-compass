@@ -322,8 +322,12 @@ function tick(capture=false){
  }
 }
 function theme(){const [a,b]=themes[db.colors];document.documentElement.style.setProperty('--cream',a);document.documentElement.style.setProperty('--wood',b)}
+function navigation(active){
+ const links=[['train','Puzzles','puzzle'],['picker','Library','layout-grid'],['play','Play','swords'],['review','Review','book-open'],['progress','Progress','chart-column']]
+ return links.map(([a,l,i])=>button(a,l,i,active===a?'current':'').replace('<button ',active===a?'<button aria-current="page" ':'<button ')).join('')
+}
 function header(){
- $('nav').innerHTML=[['train','Puzzles','puzzle'],['play','Play','swords'],['review','Review','book-open'],['progress','Progress','chart-column']].map(([a,l,i])=>button(a,l,'',(mode==='puzzle'?'train':mode==='personal'||mode==='analysis'?'review':'play')===a?'current':'')).join('')
+ $('nav').innerHTML=navigation(mode==='puzzle'?'train':mode==='personal'||mode==='analysis'?'review':'play')
  $('account').innerHTML=icon('sound',db.sound?'Mute sounds':'Enable sounds',db.sound?'volume-2':'volume-x')+icon('settings','Settings','settings')
 }
 function tools(){
@@ -340,10 +344,21 @@ function panel(title,content){
  if(watching){halt();sidebar()}
  stopAuto()
  cancelQueue()
- dialog.innerHTML='<div class="bar heading"><h2 id="dialogTitle">'+title+'</h2>'+icon('close','Close','x')+'</div>'+content
+ const section={'Puzzle library':'picker','Review':'review','Your progress':'progress'}[title]
+ const repeat=dialog.open&&dialog.querySelector('h2')?.textContent===title
+ const focus=repeat&&document.activeElement?.dataset.do,scroll=repeat?dialog.scrollTop:0
+ dialog.className=section?'page '+section:title.startsWith('Play ')?'pairing':''
+ const close=icon('close','Close','x')
+ const mast='<header><div class="top">'+document.querySelector('header .brand').outerHTML+'<nav aria-label="Sections">'+navigation(section)+'</nav>'+button('close','Board','chevron-left','boardBack')+'</div></header>'
+ const heading='<div class="bar heading"><h2 id="dialogTitle" tabindex="-1">'+title+'</h2>'+(section?'':close)+'</div>'
+ dialog.innerHTML=section?mast+'<article>'+heading+content+'</article>':heading+content
+ for(const option of dialog.querySelectorAll('.choices button,.levels button'))option.setAttribute('aria-pressed',option.classList.contains('active'))
  if(!dialog.open)dialog.showModal()
- dialog.scrollTop=0
+ const target=focus&&dialog.querySelector('[data-do="'+focus+'"]:enabled')
+ ;(target||dialog.querySelector('h2')).focus({preventScroll:true})
+ dialog.scrollTop=scroll
 }
+
 function message(str='',type=''){report=str;tone=type}
 function append(m){
  const before=game.fen(),x=game.move(typeof m==='string'&&/^[a-h][1-8][a-h][1-8][qbrn]?$/.test(m)?decode(m):m)
@@ -409,7 +424,7 @@ function historyUI(){
   row[s.color]=button('see-'+i,'<span class="san">'+s.san+'</span>'+(grade?badge(grade):''),'',pos===i?'live':'',busy)
  }
  const html=rows.map(r=>'<div><span>'+r.n+'.</span>'+(r.w||'<span>…</span>')+(r.b||'')+'</div>').join('')
- return '<div class="moves"><div class="record">'+(html||'<div style="display:block;padding:9px 14px;height:auto" class="tiny">No moves yet</div>')+'</div><div class="controls">'+
+ return '<div class="moves"><div class="notation"><span>#</span><span>White</span><span>Black</span></div><div class="record">'+(html||'<div style="display:block;padding:9px 14px;height:auto" class="tiny">No moves yet</div>')+'</div><div class="controls">'+
  icon('see-0','First position','chevron-first',false,busy||!pos)+icon('see-'+(pos-1),'Previous move','chevron-left',false,busy||!pos)+icon('see-'+(pos+1),'Next move','chevron-right',false,busy||isLive())+icon('see-'+(states.length-1),'Latest position','chevron-last',false,busy||isLive())+'</div></div>'
 }
 function sidebar(){
@@ -436,8 +451,8 @@ function sidebar(){
   const fav=db.stars.includes(p.id)
   label=personal?'From your games':'Puzzle '+num(i+1)+' <span class="tiny">of 50</span>'
   if(reviewingDue&&!sourceReport)label='Daily review <span class="tiny">· '+(personal?'Game '+p.match:'Puzzle '+num(i+1))+'</span>'
-  right=icon('star',fav?'Remove bookmark':'Bookmark puzzle',fav?'bookmark-check':'bookmark',fav)+icon('picker','Browse all 50 puzzles','layout-grid')
-  if(!text)text=personal?'Game '+p.match+' · Move '+p.move+' · '+(p.line.length>1?'Find two moves.':'Find a stronger move.'):p.phase+'<span class="sep">·</span>'+tier(i)
+  right=icon('why','Why this puzzle?','info')+icon('star',fav?'Remove bookmark':'Bookmark puzzle',fav?'bookmark-check':'bookmark',fav)+icon('picker','Browse all 50 puzzles','layout-grid')
+  if(!text)text=personal?'Game '+p.match+' · Move '+p.move+' · '+(p.line.length>1?'Find two moves.':'Find a stronger move.'):'Find the best move.'
   if(done){
    head=ico('circle-check');title=assisted?'Practice complete':'Puzzle solved'
    actions=mainBtn('next',reviewSet.length?'Next review':sourceReport?'Back to report':personal&&!reviewingDue?'Back to review':db.total===50&&!nextDue(db,pack)?'View progress':'Next puzzle',personal?'book-open':'puzzle')+
@@ -451,8 +466,15 @@ function sidebar(){
   actions+=button('study-'+p.match+'-'+p.idx,'Play through best line','play','study')
  }
  if(!live){head=ico('clock-3');title='Move history';text='Return to the latest position to continue.';actions=mainBtn('live','Latest position','clock-3')}
+ const training=!isGame&&live
+ const stepCount=training?Math.ceil(p.line.length/2):0
+ const step=training?Math.min(stepCount,Math.floor(ply/2)+1):0
+ const feedback=training?(done?'complete':tone==='notice'?'retry':hint&&tone==='good'?'hint':tone==='good'?'correct':''):''
+ const signal={retry:'Try again',hint:'Hint',correct:'Correct',complete:p.motif}[feedback]
+ const detail=training?'<div class="lesson">'+(personal?'Game '+p.match:p.phase+' · '+tier(i))+'<span>'+(done?'Finished':'Move '+step+' of '+stepCount)+'</span></div>':''
+ const feedbackText=signal?'<strong class="signal">'+signal+'</strong>':''
  side.innerHTML='<div class="bar"><div class="eyebrow">'+label+'</div><div class="group">'+right+'</div></div>'+
- '<div class="turnBlock"><div class="flex '+(done&&live?'good':'')+'">'+head+'<h1>'+title+'</h1></div><p class="blurb '+(live?tone:'')+'" role="status">'+text+'</p></div>'+liveFeedback()+historyUI()+'<div class="actions">'+actions+'</div>'
+ '<div class="turnBlock '+feedback+'">'+detail+'<div class="flex '+(done&&live?'good':'')+'">'+head+'<h1>'+title+'</h1></div><p class="blurb" role="status">'+feedbackText+(feedback==='retry'?text.replace(/^Try again\. /,''):text)+'</p></div>'+liveFeedback()+historyUI()+'<div class="actions">'+actions+'</div>'
  side.classList.toggle('playing',isGame&&!done);side.classList.toggle('reviewing',!live);side.classList.toggle('complete',done&&live)
  side.querySelector('.preToggle')?.setAttribute('aria-pressed',String(db.premove))
  if(live&&!isGame&&!done&&!busy&&!mistakes&&!hint){
@@ -520,7 +542,7 @@ async function submit(u,slide){
   document.body.classList.remove('focus');done=true;busy=false;record(db,p,assisted);delete db.assisted[p.id];track(db,p,reviewingDue);schedule(db,p,assisted);save()
   message((p.custom&&u!==p.line[ply-1]?trial.san+' also works. ':'')+p.why+(p.custom&&p.example?' Best line · '+p.example:p.custom?' You originally played '+p.actual+'.':''));paint({drop:!slide});startAuto();return
  }
- busy=true;message('Correct. Watch the reply.','good');paint({drop:!slide})
+ busy=true;message('Watch the reply.','good');paint({drop:!slide})
  const token=epoch
  setTimeout(()=>{
   if(epoch!==token)return
@@ -551,19 +573,38 @@ function skip(){
  if(db.skipped.includes(pack[j].id))db.skipped=[]
  save();openPuzzle(pack[j])
 }
+let reveal=false
+function explainChoice(){
+ const p=puzzle,s=db.schedule[p.id],old=db.scores[p.id]
+ const note=reviewingDue?(p.custom?'This move from Game '+p.match+' is due for practice.':s?.stage?'A scheduled review has come due.':'This position is due for another try.'):p.custom?'This position comes from move '+p.move+' of Game '+p.match+'.':old?'You’ve solved this puzzle before. A retry counts as practice.':db.queue.some(q=>q.topic===p.motif&&!q.gap)?'This position matches a pattern you needed help with earlier.':'This puzzle belongs to the '+tier(db.index)+' stage of your library.'
+ const history=old?'You solved it '+old.count+' time'+(old.count===1?'':'s')+'. Your first solve was '+(old.clean?'unaided.':'assisted.'):db.assisted[p.id]?'You previously used help or missed a move here.':'You haven’t solved this position yet.'
+ panel('Why this puzzle?', '<p>'+note+'</p><div class="box">'+history+'</div><div class="actions">'+mainBtn('returnBoard','Back to board','chevron-left')+'</div>')
+}
+function counts(items){
+ const solved=items.filter(p=>db.scores[p.id]),clean=solved.filter(p=>db.scores[p.id].clean).length
+ return {total:items.length,solved:solved.length,clean,help:solved.length-clean}
+}
+function trackRow(label,items){
+ const n=counts(items)
+ return '<div class="phase"><div class="bar"><b>'+label+'</b><span>'+n.solved+' / '+n.total+' solved</span></div><div class="track"><i style="width:'+100*n.clean/n.total+'%"></i><i style="width:'+100*n.help/n.total+'%"></i></div><div class="tiny">'+n.clean+' unaided · '+n.help+' assisted</div></div>'
+}
 function picker(){
  const arr=pack.map((p,j)=>({...p,j})).filter(p=>filter==='All'||p.phase===filter)
- let html=choice(['All','Opening','Middlegame','Endgame'],filter,'filter')
+ const n=counts(arr)
+ let html='<div class="shelf">'+choice(['All','Opening','Middlegame','Endgame'],filter,'filter')+button('motifs',reveal?'Hide themes':'Show themes','eye','reveal')+'</div>'
+ html+='<p class="tiny">'+n.solved+' of '+n.total+' solved · '+n.clean+' unaided · '+n.help+' assisted</p>'
  for(let k=0;k<5;k++){
-  let part=arr.filter(p=>Math.floor(p.j/10)===k)
+  const part=arr.filter(p=>Math.floor(p.j/10)===k)
   if(!part.length)continue
-  html+='<div class="bar"><h3>'+tier(k*10)+'</h3><span class="tiny">'+part.filter(p=>db.scores[p.id]).length+' / '+part.length+' solved</span></div><div class="cards">'+part.map(p=>{
-   let score=db.scores[p.id]
-   return button('puzzle-'+p.j,num(p.j+1)+'<small>'+((p.line.length+1)/2)+' move'+(p.line.length===1?'':'s')+'</small>'+(db.stars.includes(p.id)?ico('bookmark'):'') , '',(p.j===db.index?'selected ':'')+(score?score.clean?'done':'assisted':''))
-  }).join('')+'</div>'
+  html+='<section><div class="bar"><h3><em>'+num(k+1)+'</em> '+tier(k*10)+'</h3><span class="tiny">'+counts(part).solved+' / '+part.length+' solved</span></div><div class="cards">'+part.map(p=>{
+   const score=db.scores[p.id],status=score?score.clean?'Unaided':'Assisted':db.assisted[p.id]?'Started':'Unsolved'
+   const moves=(p.line.length+1)/2,selected=p.j===db.index
+   return button('puzzle-'+p.j,'<strong>'+num(p.j+1)+'</strong><small>'+moves+' move'+(moves===1?'':'s')+'</small><small class="status">'+status+'</small>'+(selected?'<span class="currentTile">Selected</span>':'')+(reveal?'<small>'+p.motif+'</small>':'')+(db.stars.includes(p.id)?ico('bookmark'):'') , '',(selected?'selected ':'')+(score?score.clean?'done':'assisted':''))
+  }).join('')+'</div></section>'
  }
- panel('Puzzle library',html+'<p class="tiny">Green means you solved it independently on your first try. Gold means you needed help or another try. Move counts include your turns only.</p>')
+ panel('Puzzle library',html)
 }
+
 function choice(items,val,key){return '<div class="choices">'+items.map((t,i)=>button(key+'-'+i,t,'',t===val?'active':'')).join('')+'</div>'}
 function seek(to){
  stopAuto();halt()
@@ -575,12 +616,18 @@ function seek(to){
  paint(step?{uci:states[Math.max(from,to)].uci,reverse:to<from}:false)
  if(mode==='analysis'&&branch==='explore')checkLab()
 }
-function progress(){
- let clean=pack.filter(p=>db.scores[p.id]?.clean).length
- panel('Your progress','<div class="stats"><div><b>'+db.total+'/50</b><span class="tiny">Solved</span></div><div><b>'+clean+'</b><span class="tiny">Unaided</span></div><div><b>'+(db.total-clean)+'</b><span class="tiny">Assisted</span></div></div>'+
- ['Opening','Middlegame','Endgame'].map(t=>{let ps=pack.filter(p=>p.phase===t),hits=ps.filter(p=>db.scores[p.id]).length;return '<div class="bar"><b>'+t+'</b><span>'+hits+' / '+ps.length+'</span></div><div class="track"><i style="width:'+hits/ps.length*100+'%"></i></div>'}).join('')+
- '<div class="box"><h3>'+db.matches+' game'+(db.matches===1?'':'s')+' reviewed</h3><p>'+db.personal.length+' personal positions saved. The first solve determines your independent score. Retries are practice.</p></div><div class="actions">'+mainBtn('picker','Browse puzzles','layout-grid')+secondary('practice','Daily review','book-open')+'</div><p class="tiny">Saved in this browser on this device.</p>')
+function lead(){
+ const amount=due(db,pack).length,n=Math.min(5,amount),d=daily(db)
+ const action=amount?mainBtn('due','Review '+n+' position'+(n===1?'':'s'),'play'):mode==='puzzle'&&!done?mainBtn('returnBoard','Resume puzzle','play'):mainBtn('picker','Browse library','layout-grid')
+ return '<div class="today"><div><h3>'+(amount?amount+' due today':'No reviews due')+'</h3><p>'+d.ids.length+' solved today · '+d.reviewed.length+' reviewed</p></div>'+action+'</div>'
 }
+function progress(){
+ const n=counts(pack),phases=['Opening','Middlegame','Endgame']
+ const skills=[...new Set(pack.filter(p=>db.scores[p.id]).map(p=>p.motif))]
+ const overall='<div class="stats">'+[[n.solved+' / '+n.total,'Solved'],[n.clean,'Unaided'],[n.help,'Assisted']].map(([v,l])=>'<div><b>'+v+'</b><span>'+l+'</span></div>').join('')+'</div>'
+ panel('Your progress',lead()+'<div class="columns"><section><h3>Puzzle library</h3>'+overall+'<p class="tiny">Your first solve sets the result. A hint or a missed move counts as assisted.</p>'+phases.map(t=>trackRow(t,pack.filter(p=>p.phase===t))).join('')+'</section><section><h3>Skills practiced</h3>'+(skills.map(t=>trackRow(t,pack.filter(p=>p.motif===t))).join('')||'<p>Solve a puzzle to see your results by theme here.</p>')+'<div class="box"><h3>From your games</h3><p>'+db.reports.filter(r=>r.rows).length+' saved reports · '+db.personal.length+' practice positions</p>'+button('review','View games','book-open','reveal')+'</div></section></div><p class="foot">Saved in this browser on this device.</p>')
+}
+
 function review(){
  const tags=['Game','Assisted','Saved'],today=daily(db)
  const readyNow=due(db,pack),catalog=[...db.personal,...pack]
@@ -590,16 +637,18 @@ function review(){
   const time=!Number.isFinite(when)?'':when<=0?'Due':when===1?'Tomorrow':'In '+when+' days'
   return button(p.custom?'personal-'+p.id:'puzzle-'+i,'<span>'+(p.custom?'Game '+p.match+' · Move '+p.move:'Puzzle '+num(i+1))+'<span class="tiny">'+(p.custom?clr(p.side)+' to move':p.phase+' · '+tier(i))+'</span></span><small>'+time+'</small>','','item')
  }
- let html=choice(['My games','Daily review','Saved'],['My games','Daily review','Saved'][tags.indexOf(reviewTab)],'tab')
+ let html=(reviewTab==='Game'&&readyNow.length?lead():'')+choice(['My games','Daily review','Saved'],['My games','Daily review','Saved'][tags.indexOf(reviewTab)],'tab')
  if(reviewTab==='Game'){
   if(db.game?.moves?.length&&!ending)html+='<div class="box"><h3>Unfinished game</h3><p>'+clr(db.game.side)+' · '+eloText(db.game.level)+'</p><div class="actions">'+mainBtn('resume','Resume','play')+secondary('endSaved','Finish & review','flag')+'</div></div>'
   const latest=db.reports[0]
   if(latest){
    const count=latest.rows?.filter(t=>t.mine&&t.label==='Blunder').length
-   html+='<div class="box latest"><h3>Game '+latest.match+' · '+(latest.rows?count+' blunder'+(count===1?'':'s')+' by you':'Review pending')+'</h3><p>'+clr(latest.side)+' vs '+eloText(latest.level)+'</p>'+mainBtn('report-'+latest.match,latest.rows?'View move grades':'Continue analysis','chart-column')+'</div>'
+   const retries=positions(latest),first=retries[0]
+   html+='<div class="box latest"><div><span class="tiny">Game '+latest.match+' · '+clr(latest.side)+' vs '+eloText(latest.level)+'</span><h3>'+(latest.rows?(count===0?'No blunders by you':count+' blunder'+(count===1?'':'s')+' by you'):'Analysis pending')+'</h3>'+(first?'<p>Biggest opportunity · Move '+first.move+' ('+first.actual+')</p>':'')+'</div><div class="reportLinks">'+(first?mainBtn('drill-'+latest.match,'Retry '+retries.length+' position'+(retries.length===1?'':'s'),'rotate-ccw'):'')+(first?secondary:mainBtn)('report-'+latest.match,latest.rows?'View move grades':'Continue analysis','chart-column')+'</div></div>'
   }
+
   const focus=weakness(db.reports)
-  if(focus&&focus[1]>=2)html+='<div class="box"><h3>'+focus[0]+'</h3><p>'+focus[1]+' chances to improve across your last '+Math.min(10,db.reports.length)+' games.</p>'+button('weak','Practice this pattern','target','outline wide')+'</div>'
+  if(focus&&focus[1]>=2&&db.personal.some(p=>p.motif===focus[0]))html+='<div class="box"><h3>'+focus[0]+'</h3><p>'+focus[1]+' chances to improve across your last '+Math.min(10,db.reports.length)+' games.</p>'+button('weak','Revisit these positions','target','outline wide')+'</div>'
   const old=previousPositions()
   if(db.reports.length>1)html+='<h3 class="section">Past games</h3>'+db.reports.slice(1).map(reportRow).join('')
   if(old.length){
@@ -616,7 +665,7 @@ function review(){
   const items=catalog.filter(p=>db.stars.includes(p.id))
   html+=items.map(puzzleRow).join('')||'<div class="box">Bookmark a puzzle to save it here.</div>'
  }
- panel('Review',html+'<div class="actions">'+(reviewTab==='Game'?mainBtn('play','Play computer','swords'):mainBtn('picker','Browse puzzles','layout-grid'))+'</div>')
+ panel('Review',html+'<div class="actions">'+(reviewTab==='Game'?(db.reports.length||readyNow.length||db.game?.moves?.length?secondary:mainBtn)('play','Play computer','swords'):secondary('picker','Browse puzzles','layout-grid'))+'</div>')
 }
 function settings(){
  panel('Settings','<h3>Auto-next puzzle</h3>'+choice(['Clean solves','Always','Off'],db.auto==='Clean'?'Clean solves':db.auto,'advance')+
@@ -639,9 +688,9 @@ function setup(reset=true,from=false){
  (ongoing?'<div class="box"><h3>Game in progress</h3><p>'+eloName(db.game.level)+' · '+eloText(db.game.level)+' · '+clr(db.game.side)+'</p>'+mainBtn('resume','Resume game','play')+'</div>':'')+
  (ongoing?'':'<p>Play a game, then practice the moves you missed.</p>')+(pick!==chosenLevel&&pick!==strength(db.level)?button('suggest','Based on your last 3 results · Try '+eloText(pick),'target','outline wide'):'')+'<div class="levels">'+levels.map((l,i)=>button('level-'+i,board.piece('w'+['P','N','R','Q'][i],'levelPiece')+'<span>'+l+'<small>'+eloText(i)+'</small></span>','',chosenLevel===presets[i]?'active':'')).join('')+'</div>'+
  '<div class="eloPicker">'+icon('elo-down','Lower Elo','chevron-left',false,chosenLevel<=500)+'<b>'+eloName(chosenLevel)+' · '+eloText(chosenLevel)+'</b>'+icon('elo-up','Raise Elo','chevron-right',false,chosenLevel>=2500)+'</div>'+
- '<p class="tiny eloNote">'+(chosenLevel<1320?'Simulated difficulty below 1320. No online rating calibration.':'Stockfish target. Playing strength varies by device and time per move.')+'</p><h3>Play as</h3>'+
+ '<p class="tiny eloNote">'+(chosenLevel<1320?'Simulated strength below 1320. Elo is an estimate.':'Estimated Stockfish target. Strength varies by device and time per move.')+'</p><h3>Play as</h3>'+
  choice(['White','Random','Black'],{w:'White',r:'Random',b:'Black'}[chosenSide],'color')+
- '<div class="actions">'+mainBtn('begin',db.game?'Replace current game':'Start game','swords')+'</div>')
+ '<div class="actions">'+(ongoing?secondary:mainBtn)('begin',db.game?'Replace current game':'Start game','swords')+'</div>')
 }
 function persistGame(){db.game={fen:states[0].fen,moves:states.slice(1).map(s=>s.uci),side:botSide,level,grades:states.slice(1).map(s=>s.label||null)};save()}
 function begin(resume,toReview=false){
@@ -753,7 +802,7 @@ document.addEventListener('click',e=>{
  case 'suggest':chosenLevel=suggested(db.reports,strength(db.level));setup(false);break
  case 'enablepre':db.premove=!db.premove;cancelQueue();save();paint(false,true);toast(db.premove?'Premoves on':'Premoves off');break
  case 'cancelqueue':cancelQueue();break
- case 'train':switchTrain();break
+ case 'train':if(dialog.open)dialog.close();switchTrain();break
  case 'close':dialog.close();break
  case 'play':case 'setup':setup();break
  case 'elo':chosenLevel=Math.max(500,Math.min(2500,chosenLevel+(x==='up'?100:-100)));setup(false);break
@@ -767,7 +816,10 @@ document.addEventListener('click',e=>{
  case 'progress':progress();break
  case 'review':reviewTab='Game';review();break
  case 'tab':reviewTab=['Game','Assisted','Saved'][+x];review();break
- case 'picker':filter='All';picker();break
+ case 'picker':filter='All';reveal=false;picker();break
+ case 'motifs':reveal=!reveal;picker();break
+ case 'why':explainChoice();break
+ case 'returnBoard':dialog.close();break
  case 'filter':filter=['All','Opening','Middlegame','Endgame'][+x];picker();break
  case 'puzzle':openPuzzle(pack[+x]);break
  case 'personal':{const p=db.personal.find(p=>p.id===x);openPuzzle(p,false,[],byMatch(p?.match)?.match);break}
@@ -809,6 +861,7 @@ document.addEventListener('click',e=>{
  case 'toggle':db[x]=!db[x];save();header();settings();paint(false,true);if(x==='liveGrades')gradeLast();break
  }
 })
+dialog.addEventListener('close',()=>{if(!dialog.open)dialog.className=''})
 dialog.addEventListener('click',e=>{if(e.target===dialog){let r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}})
 side.addEventListener('change',e=>{
  if(mode==='analysis'&&e.target.matches('.trend input'))inspect(activeReport,+e.target.value)
