@@ -30,7 +30,7 @@ async function search(fen,depth,k,limit,elo){
     const [,d,rank,kind,num,path]=m
     const score=kind==='cp'?+num:Math.sign(+num)*(10000-Math.abs(+num))
     const lines=depths.get(d)||[]
-    lines[+rank-1]={score,line:path.trim().split(/\s+/)}
+    lines[+rank-1]={depth:+d,score,line:path.trim().split(/\s+/)}
     if(+rank===1)primary=lines[0]
     depths.set(d,lines)
     const top=lines.slice(0,need).filter(Boolean)
@@ -137,21 +137,77 @@ export function grade(before,after,actual,best){
  return {loss,swing,label}
 }
 const value={p:1,n:3,b:3,r:5,q:9,k:99}
-export function sacrifice(fen,move){
- if(!'nbrq'.includes(move.piece)||move.promotion)return false
- const g=new Chess(fen),cost=value[move.piece]-(value[move.captured]||0)
- if(cost<2)return false
- // A defended trade or routine recapture does not qualify.
- return g.moves({verbose:true}).some(take=>{
-  if(take.to!==move.to||!take.captured)return false
-  const follow=new Chess(take.after)
-  return value[take.piece]<=cost-2||!follow.moves({verbose:true}).some(m=>m.to===move.to&&m.captured)
- })
+// The offer is material that can actually be won on the square.
+// Let either player stop exchanging. Use legal captures so pins, checks,
+// promotions and newly opened lines are included. Reject uncertain trees.
+const material=m=>(value[m.captured]||0)+(m.promotion?value[m.promotion]-1:0)
+function recaptures(fen,square,budget){
+ if(--budget.left<0)return NaN
+ const g=new Chess(fen)
+ const occupant=g.get(square)
+ if(!occupant||occupant.type==='k'||!g.isAttacked(square,g.turn()))return 0
+ let best=0
+ for(const m of g.moves({verbose:true})){
+  if(m.to!==square||!m.captured)continue
+  best=Math.max(best,material(m)-recaptures(m.after,square,budget))
+ }
+ return best
+}
+function offers(fen,move){
+ if(move.san.endsWith('#')||move.promotion||move.isKingsideCastle()||move.isQueensideCastle())return []
+ const g=new Chess(fen),gain=material(move),out=[]
+ let before
+ for(const take of g.moves({verbose:true})){
+  if(!take.captured||!['n','b','r','q'].includes(take.captured)||value[take.captured]-gain<2)continue
+  const net=material(take)-gain-recaptures(take.after,take.to,{left:48})
+  if(!(net>=2))continue
+  if(take.to!==move.to){
+   // A piece elsewhere must have become newly vulnerable on this move.
+   before??=new Chess(move.before)
+   if(before.inCheck())continue
+   const prior=before.fen().split(' ')
+   prior[1]=g.turn();prior[3]='-'
+   const wasLost=recaptures(prior.join(' '),take.to,{left:48})
+   if(!Number.isFinite(wasLost)||wasLost>=2)continue
+  }
+  out.push({take,net})
+ }
+ return out.sort((x,y)=>y.net-x.net)
+}
+export function sacrifice(fen,move){return offers(fen,move).length>0}
+
+// Compare the best two moves at a completed depth, then explicitly play
+// out an acceptance even when Stockfish prefers declining the sacrifice.
+async function confirmOffer(move,choices,root,reply,invalid){
+ if(!choices.length||root.line[0]!==move.lan||root.second==null||!reply.line.length)return
+ if(!(root.depth>=10&&reply.depth>=10)||root.score< -35||-reply.score< -35)return
+ if(root.score-root.second<75)return
+ if(root.score>9000&&-reply.score<=9000)return
+ const chosen=choices.find(c=>c.take.lan===reply.line[0])||choices[0]
+ // An exceptional mating combination can still be outstanding if another
+ // move wins more slowly. Exclude second mates and overwhelming alternatives.
+ const decisive=chosen.net>=5&&root.score>9000&&root.second<600
+ if(root.second>=200&&!decisive)return
+ const {take}=chosen
+ if(invalid())return
+ const accepted=await probe({fen:take.after},true)
+ if(invalid()||!accepted.line.length||!(accepted.depth>=10)||accepted.score< -35)return
+ if(root.score>9000&&accepted.score<=9000)return
+ const line=readLine(take.after,accepted.line)
+ if(!line.length)return
+ const attack=accepted.score>9000
+ const next=line[0],side=move.color==='w'?'White':'Black'
+ const result=next.san.endsWith('#')?next.san+' is checkmate.':
+  attack?next.san+' starts a forced mate in '+(10000-accepted.score)+'.':
+  next.promotion?next.san+' promotes the pawn to a '+names[next.promotion]+'.':
+  next.captured?next.san+' takes the '+names[next.captured]+' on '+next.to+'.':
+  next.san+' '+(next.san.endsWith('+')?'gives check and ':'')+(accepted.score>=100?'leaves '+side+' ahead.':'keeps '+side+' in the game.')
+ return {line:[move.lan,take.lan,...line.map(m=>m.lan)],reason:move.san+' offers the '+names[take.captured]+' on '+take.to+'. After '+take.san+', '+result}
 }
 async function probe(row,deep=false,k=1){
  const g=new Chess(row.fen)
  if(g.isCheckmate())return {score:-10000,line:[]}
- if(g.isDraw()||row.draw)return {score:0,line:[]}
+ if(!row.continued&&(g.isDraw()||row.draw))return {score:0,line:[]}
  const [a,b]=await evaluate(row.fen,deep?15:10,k,deep?460:145)
  return {...a,second:b?.score}
 }
@@ -167,7 +223,7 @@ function concept(best,reply,before,after,recapture){
  return 'Piece placement'
 }
 function positive(move,r){
- if(r.label==='Brilliant')return 'The '+names[move.piece]+' on '+move.to+' can be taken. '+(r.before>9000?'The sacrifice forces mate in '+(10000-r.before)+'.':'The sacrifice keeps the evaluation at '+displayEval(r.before)+' against best play.')
+ if(r.label==='Brilliant')return r.offer.reason
  if(r.label==='Great')return 'This was the critical move. The next choice drops the evaluation to '+displayEval(r.runner)+'.'
  if(move.san.endsWith('#'))return 'Checkmate. The king has no escape and the check cannot be blocked or captured.'
  if(move.isKingsideCastle()||move.isQueensideCastle())return 'Castling brings the rook into play and moves the king away from the center.'
@@ -213,8 +269,8 @@ export async function analyze(list,color,progress,invalid,live=false){
   if(!a.line.length)continue
   const actual=played.uci,move=new Chess(cur.fen).move(decode(actual))
   let rating=grade(a.score,-reply.score,actual,a.line[0])
-  const offer=actual===a.line[0]&&sacrifice(played.fen,move)
-  const special=actual===a.line[0]&&a.second!=null&&(offer||a.score-a.second>=110)
+  const choices=a.second!=null&&reply.line.length?offers(played.fen,move):[]
+  const special=a.second!=null&&(choices.length>0||actual===a.line[0]&&a.score-a.second>=110)
   if((mine&&rating.loss>=35)||special||critical(rating)){
    progress(i,list.length-1,'Checking key moves')
    a=await probe(cur,true,special?2:1);reply=await probe(played,true)
@@ -228,9 +284,11 @@ export async function analyze(list,color,progress,invalid,live=false){
   if(after===10000)rating={label:'Best',loss:0,swing:0}
   if(terminal&&after===0&&actual===a.line[0])a={...a,score:0,second:null}
   const replies=readLine(played.fen,reply.line)
-  if(!terminal&&special&&actual===a.line[0]&&a.second!=null&&a.score>=-60&&-reply.score>=-75&&a.second<220&&!move.san.endsWith('#')){
-   if(offer&&a.score-a.second>=45)rating.label='Brilliant'
-   else if(a.score-a.second>=140)rating.label='Great'
+  if(!terminal&&special&&actual===a.line[0]&&a.second!=null&&a.score>=-60&&-reply.score>=-75&&!move.san.endsWith('#')){
+   const offer=await confirmOffer(move,choices,a,reply,invalid)
+   if(invalid())return null
+   if(offer)rating={...rating,label:'Brilliant',offer}
+   else if(a.second<220&&a.score-a.second>=140)rating.label='Great'
   }
   const row={i,mine,number:+cur.fen.split(' ')[5],actual:played.san,best:best.san,before:a.score,after,...rating,runner:a.second,
     pv:moves.map(m=>m.lan),line:moves.map(m=>m.san).join(' '),refute:replies.map(m=>m.lan),counter:replies.slice(0,4).map(m=>m.san).join(' ')}

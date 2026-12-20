@@ -173,3 +173,48 @@ nav button{min-width:44px}
  .review .choices button{font-size:.79rem}
  .page .bar h3{font-size:1.15rem}
 }
+.whyLink,.evidence{color:var(--accent);font-size:.91rem;font-weight:560}
+.whyLink{gap:6px;margin:0 0 -11px;min-height:44px}
+.whyLink .ic,.skillCard .ic{height:17px;width:17px}
+.evidence{margin-top:10px}
+.page .columns section>.bar h3{font:500 1.55rem/1.15 var(--serif);letter-spacing:-.035em}
+.rules{font-size:.92rem;color:var(--muted);line-height:1.5}
+.rules summary{min-height:44px;padding:11px 0;cursor:pointer;color:var(--accent)}
+.skillCard{padding:16px 17px 7px;border:1px solid var(--line);border-radius:12px;background:var(--panel);margin:12px 0}
+.skillCard .bar{flex-wrap:wrap;gap:5px}
+.stage{color:var(--muted);font-size:.87rem;font-weight:550}
+.earned{color:var(--green)}
+.revisit{color:var(--accent)}
+.proof{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:13px;font-size:.89rem;font-variant-numeric:tabular-nums}
+.proof span{color:var(--muted)}
+.proof .track{margin:6px 0 3px;background:#484640;height:5px}
+.proof .track i{background:var(--green)}
+.skillCard .reveal{font-size:.88rem}
+@media(max-width:390px){
+ .skillCard{padding-inline:11px}
+ .proof{gap:8px;font-size:.83rem}
+ .skillCard .reveal,.skillCard span.tiny{font-size:.8rem}
+ .page .columns section>.bar h3{font-size:1.32rem}
+}
+
+/* Imported games and independent tests */
+.fileLabel{display:block;margin:16px 0 12px;color:var(--accent);font-weight:600}
+.fileLabel input{display:block;width:100%;font:inherit;color:var(--muted);font-size:.91rem;margin-top:6px}
+.fileLabel input::file-selector-button{border:1px solid #6c6559;color:var(--text);background:#393832;cursor:pointer;padding:12px 15px;border-radius:9px;margin-right:12px;font:inherit}
+#pgnText{box-sizing:border-box;width:100%;min-height:116px;resize:vertical;background:#191916;color:var(--text);border:1px solid #645e54;border-radius:10px;padding:12px;margin:5px 0;font:16px/1.4 monospace}
+#pgnText:focus-visible{outline:2px solid var(--accent)}
+#pgnError{color:#ffbaa5}
+#previewGame h3{margin:14px 0 9px}
+#previewGame .sample,.testLine{font-variant-numeric:tabular-nums;font-weight:600;color:var(--accent);line-height:1.55}
+#previewGame .sides button{min-width:0;justify-content:flex-start;white-space:normal;min-height:60px}
+.sides button span{min-width:0;overflow-wrap:anywhere;text-align:left}
+.sides button small{display:block;font-weight:400;color:var(--muted)}
+.sides button[aria-pressed=true]{border-color:var(--accent);background:#463d30}
+#pgnStart .tiny{margin:12px 0}
+dialog [hidden]{display:none!important}
+.page .checkCard .bar{flex-wrap:wrap;gap:6px}
+.checkCard .bar b,.testRow .pass{color:var(--green)}
+.checkCard .tiny{margin:8px 0 12px}
+.testRow{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.testLine{margin-top:10px}
+.importLink,.testOffer{width:100%;margin-top:12px;min-height:44px}

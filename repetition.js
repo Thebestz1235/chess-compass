@@ -42,6 +42,6 @@ export function track(db,p,review){
 }
 export function nextDue(db,pack,force=false){
  const d=daily(db)
- if(!force&&(db.order==='Separate'||d.reviewed.length>=5||db.order==='Mixed'&&db.total<pack.length&&d.lastReview!==false))return
+ if(!force&&(db.order==='Separate'||d.reviewed.length>=5||db.order==='Mixed'&&pack.some(p=>!db.scores[p.id]&&!db.assisted?.[p.id])&&d.lastReview!==false))return
  return due(db,pack).find(p=>!d.skips.includes(p.id))
 }
